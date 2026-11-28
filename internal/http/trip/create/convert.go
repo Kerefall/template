@@ -1,9 +1,10 @@
 package create
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/Kerefall/template/internal/domain/trip"
 	api "github.com/Kerefall/template/internal/generated"
@@ -11,43 +12,35 @@ import (
 	"github.com/Kerefall/template/internal/model"
 )
 
+// Допустимые поля тела запроса. Имена сравниваются точно, с учётом регистра:
+// encoding/json при разборе в структуру сопоставляет ключи без учёта регистра,
+// и тогда лишний "Price" или "DRIVER_ID" молча переписал бы значение.
+var (
+	bodyFields  = []string{"user_id", "driver_id", "start_point", "end_point", "price"}
+	pointFields = []string{"latitude", "longitude"}
+)
+
 // parseInput разбирает тело запроса. Здесь проверяется только форма JSON
 // (обязательные поля, неизвестные поля, типы), а бизнес-правила проверяет домен.
+//
+// Сначала тело разбирается в map: так видны точные имена ключей, и любой ключ,
+// кроме разрешённых (в том числе отличающийся только регистром), даёт 400. Только
+// после этого тело декодируется в структуру: других ключей в нём уже нет, и
+// сопоставление без учёта регистра ничего не подменит.
 func parseInput(body []byte) (model.CreateTripInput, error) {
-	// Из структуры не отличить отсутствующее поле от нулевого значения,
-	// а по контракту все поля обязательны, поэтому смотрим на сырой JSON.
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(body, &raw); err != nil {
-		return model.CreateTripInput{}, domainerror.InvalidRequest("request body must be a valid JSON object")
+	raw, err := parseObject(body, "", bodyFields)
+	if err != nil {
+		return model.CreateTripInput{}, err
 	}
-
-	for _, key := range []string{"user_id", "driver_id", "start_point", "end_point", "price"} {
-		if !present(raw, key) {
-			return model.CreateTripInput{}, domainerror.InvalidRequest(fmt.Sprintf("field %q is required", key))
-		}
-	}
-
 	for _, key := range []string{"start_point", "end_point"} {
-		var point map[string]json.RawMessage
-		if err := json.Unmarshal(raw[key], &point); err != nil {
-			return model.CreateTripInput{}, domainerror.InvalidRequest(fmt.Sprintf("field %q must be an object", key))
-		}
-		for _, coord := range []string{"latitude", "longitude"} {
-			if !present(point, coord) {
-				return model.CreateTripInput{}, domainerror.InvalidRequest(fmt.Sprintf("field \"%s.%s\" is required", key, coord))
-			}
+		if _, err := parseObject(raw[key], key+".", pointFields); err != nil {
+			return model.CreateTripInput{}, err
 		}
 	}
-
-	// Неизвестные поля запрещены (additionalProperties: false в контракте).
-	dec := json.NewDecoder(bytes.NewReader(body))
-	dec.DisallowUnknownFields()
 
 	var data api.TripData
-	if err := dec.Decode(&data); err != nil {
-		return model.CreateTripInput{}, domainerror.InvalidRequest(
-			"request body has unknown fields or fields of the wrong type",
-		)
+	if err := json.Unmarshal(body, &data); err != nil {
+		return model.CreateTripInput{}, domainerror.InvalidRequest("request body has fields of the wrong type")
 	}
 
 	return model.CreateTripInput{
@@ -59,10 +52,30 @@ func parseInput(body []byte) (model.CreateTripInput, error) {
 	}, nil
 }
 
-func present(m map[string]json.RawMessage, key string) bool {
-	value, ok := m[key]
+// parseObject разбирает JSON-объект и проверяет, что в нём есть все поля allowed
+// (не null) и нет ни одного другого. prefix - путь объекта для текста ошибки.
+func parseObject(data []byte, prefix string, allowed []string) (map[string]json.RawMessage, error) {
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(data, &obj); err != nil || obj == nil {
+		if prefix == "" {
+			return nil, domainerror.InvalidRequest("request body must be a valid JSON object")
+		}
 
-	return ok && string(value) != "null"
+		return nil, domainerror.InvalidRequest(fmt.Sprintf("field %q must be an object", strings.TrimSuffix(prefix, ".")))
+	}
+
+	for key := range obj {
+		if !slices.Contains(allowed, key) {
+			return nil, domainerror.InvalidRequest(fmt.Sprintf("unknown field %q", prefix+key))
+		}
+	}
+	for _, key := range allowed {
+		if value, ok := obj[key]; !ok || string(value) == "null" {
+			return nil, domainerror.InvalidRequest(fmt.Sprintf("field %q is required", prefix+key))
+		}
+	}
+
+	return obj, nil
 }
 
 func toResponse(t trip.Trip) api.Trip {

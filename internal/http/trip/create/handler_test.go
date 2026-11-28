@@ -86,13 +86,25 @@ func TestHandle_Success(t *testing.T) {
 
 func TestHandle_InvalidBody(t *testing.T) {
 	cases := map[string]string{
-		"not json":          `not json`,
-		"missing price":     strings.Replace(validBody, `,`+"\n"+`  "price": 1450`, ``, 1),
-		"null price":        strings.Replace(validBody, `"price": 1450`, `"price": null`, 1),
-		"fractional price":  strings.Replace(validBody, `"price": 1450`, `"price": 14.5`, 1),
-		"unknown field":     strings.Replace(validBody, `"price": 1450`, `"price": 1450, "id": "x"`, 1),
-		"bad uuid":          strings.Replace(validBody, `5cb72c04-7650-45c9-a79b-bcdba0631e0c`, `not-a-uuid`, 1),
-		"missing longitude": strings.Replace(validBody, `, "longitude": 30.3626`, ``, 1),
+		"not json":            `not json`,
+		"missing price":       strings.Replace(validBody, `,`+"\n"+`  "price": 1450`, ``, 1),
+		"null price":          strings.Replace(validBody, `"price": 1450`, `"price": null`, 1),
+		"fractional price":    strings.Replace(validBody, `"price": 1450`, `"price": 14.5`, 1),
+		"unknown field":       strings.Replace(validBody, `"price": 1450`, `"price": 1450, "id": "x"`, 1),
+		"bad uuid":            strings.Replace(validBody, `5cb72c04-7650-45c9-a79b-bcdba0631e0c`, `not-a-uuid`, 1),
+		"missing longitude":   strings.Replace(validBody, `, "longitude": 30.3626`, ``, 1),
+		"unknown point field": strings.Replace(validBody, `"longitude": 30.3626`, `"longitude": 30.3626, "altitude": 1`, 1),
+		"null start_point":    strings.Replace(validBody, `{"latitude": 59.9398, "longitude": 30.3146}`, `null`, 1),
+		"point not an object": strings.Replace(validBody, `{"latitude": 59.9398, "longitude": 30.3146}`, `[1, 2]`, 1),
+		"body is an array":    `[]`,
+		"body is null":        `null`,
+		// encoding/json сопоставляет ключи структуры без учёта регистра: такие поля
+		// не должны подменять значения поездки.
+		"Price in other case": strings.Replace(validBody, `"price": 1450`, `"price": 1450, "Price": 999`, 1),
+		"only Price":          strings.Replace(validBody, `"price": 1450`, `"Price": 1450`, 1),
+		"DRIVER_ID in upper": strings.Replace(validBody, `"price": 1450`,
+			`"price": 1450, "DRIVER_ID": "11111111-1111-1111-1111-111111111111"`, 1),
+		"Latitude in point": strings.Replace(validBody, `"latitude": 59.929,`, `"latitude": 59.929, "Latitude": 1,`, 1),
 	}
 
 	for name, body := range cases {
