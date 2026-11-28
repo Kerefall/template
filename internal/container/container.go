@@ -95,6 +95,7 @@ func New(ctx context.Context, cfg config.Config) (*Container, error) {
 		QueueSize:      cfg.PositionQueueSize,
 		BatchSize:      cfg.PositionScanBatchSize,
 		RequestTimeout: cfg.PushRequestTimeout,
+		QueryTimeout:   cfg.DatabaseQueryTimeout,
 	}, positions.Deps{
 		Repo:    repo,
 		Gateway: pushClient,

@@ -29,7 +29,10 @@ type scanner struct {
 	staleAfter time.Duration
 	interval   time.Duration
 	batchSize  int
-	newTicker  func(time.Duration) Ticker
+	// queryTimeout ограничивает каждый запрос выборки: если строки trips
+	// заблокированы, запрос не должен держать сканер дольше одного таймаута.
+	queryTimeout time.Duration
+	newTicker    func(time.Duration) Ticker
 }
 
 // run крутится, пока не отменён контекст. Обход выполняется в этой же горутине,
@@ -58,11 +61,19 @@ func (s *scanner) scan(ctx context.Context) {
 
 	link := span.SpanContext()
 
+	// Сколько строк выборки прочитано за тик, включая пустой тик и тик,
+	// оборвавшийся ошибкой: это число не выводится из tripgo.stale_checks, потому
+	// что при вытеснении одна строка даёт там два результата.
+	rowsRead := 0
+	defer func() { s.metrics.StaleRowsRead(ctx, rowsRead) }()
+
 	var cursor *model.StaleCursor
 	for ctx.Err() == nil {
-		batch, err := s.repo.ListStale(ctx, s.staleAfter, s.batchSize, cursor)
+		batch, err := s.listStale(ctx, cursor)
 		if err != nil {
 			// При остановке сервиса запрос обрывается отменой контекста: это не ошибка.
+			// Истёкший таймаут запроса - ошибка: обход заканчивается, следующий тик
+			// начнётся как обычно.
 			if ctx.Err() == nil {
 				span.RecordError(err)
 				span.SetStatus(codes.Error, "list stale trips failed")
@@ -71,6 +82,7 @@ func (s *scanner) scan(ctx context.Context) {
 
 			return
 		}
+		rowsRead += len(batch)
 
 		full := s.enqueue(ctx, batch, link)
 		if full || len(batch) < s.batchSize {
@@ -82,7 +94,18 @@ func (s *scanner) scan(ctx context.Context) {
 	}
 }
 
+// listStale читает одну порцию с собственным таймаутом.
+func (s *scanner) listStale(ctx context.Context, cursor *model.StaleCursor) ([]model.StaleTrip, error) {
+	ctx, cancel := context.WithTimeout(ctx, s.queryTimeout)
+	defer cancel()
+
+	return s.repo.ListStale(ctx, s.staleAfter, s.batchSize, cursor)
+}
+
 // enqueue ставит порцию в очередь и учитывает результат каждой постановки.
+// Каждая задача, выброшенная из-за переполнения (новая или вытесненная), учитывается
+// и в tripgo.stale_checks{result="dropped"}, и в tripgo.position_requests{result="dropped"}:
+// запрос координаты по ней на этом тике не уйдёт.
 // Возвращает true, если очередь оказалась заполнена.
 func (s *scanner) enqueue(ctx context.Context, batch []model.StaleTrip, link trace.SpanContext) bool {
 	var dropped int
@@ -97,11 +120,13 @@ func (s *scanner) enqueue(ctx context.Context, batch []model.StaleTrip, link tra
 			// Новая поездка заняла место более свежей: свежая дропнута.
 			s.metrics.StaleCheck(ctx, resultQueued)
 			s.metrics.StaleCheck(ctx, resultDropped)
+			s.metrics.RequestDropped(ctx)
 			dropped++
 		case offerDuplicate:
 			s.metrics.StaleCheck(ctx, resultDuplicate)
 		case offerDropped:
 			s.metrics.StaleCheck(ctx, resultDropped)
+			s.metrics.RequestDropped(ctx)
 			dropped++
 		}
 	}

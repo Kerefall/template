@@ -27,6 +27,8 @@ type Config struct {
 	QueueSize      int
 	BatchSize      int
 	RequestTimeout time.Duration
+	// QueryTimeout - таймаут одного запроса выборки (DATABASE_QUERY_TIMEOUT).
+	QueryTimeout time.Duration
 }
 
 // Deps - зависимости компонента. NewTicker необязателен: по умолчанию time.Ticker.
@@ -85,15 +87,16 @@ func New(cfg Config, deps Deps) *Component {
 		log:     deps.Log,
 		tracer:  tracer,
 		scanner: &scanner{
-			repo:       deps.Repo,
-			queue:      q,
-			metrics:    deps.Metrics,
-			log:        deps.Log,
-			tracer:     tracer,
-			staleAfter: cfg.StaleAfter,
-			interval:   cfg.CheckInterval,
-			batchSize:  cfg.BatchSize,
-			newTicker:  newTicker,
+			repo:         deps.Repo,
+			queue:        q,
+			metrics:      deps.Metrics,
+			log:          deps.Log,
+			tracer:       tracer,
+			staleAfter:   cfg.StaleAfter,
+			interval:     cfg.CheckInterval,
+			batchSize:    cfg.BatchSize,
+			queryTimeout: cfg.QueryTimeout,
+			newTicker:    newTicker,
 		},
 	}
 }

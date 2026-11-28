@@ -30,6 +30,7 @@ type Metrics struct {
 	staleChecks     metric.Int64Counter
 	requests        metric.Int64Counter
 	requestDuration metric.Float64Histogram
+	staleRowsRead   metric.Int64Histogram
 }
 
 func newMetrics() (*Metrics, error) {
@@ -64,6 +65,16 @@ func newMetrics() (*Metrics, error) {
 		return nil, fmt.Errorf("create position request duration histogram: %w", err)
 	}
 
+	m.staleRowsRead, err = m.meter.Int64Histogram(
+		"tripgo.stale_checks.rows_read",
+		metric.WithUnit("{row}"),
+		metric.WithDescription("Stale trip rows read by the scanner per tick."),
+		metric.WithExplicitBucketBoundaries(0, 1, 10, 50, 100, 250, 500, 1000, 2500, 5000, 10000),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("create stale rows read histogram: %w", err)
+	}
+
 	return m, nil
 }
 
@@ -96,10 +107,15 @@ func (m *Metrics) RequestFinished(ctx context.Context, success bool, d time.Dura
 	m.requestDuration.Record(ctx, d.Seconds(), attrs)
 }
 
-// RequestDropped учитывает задачу, которую отбросили без вызова Push Service
-// (по поездке пришла координата).
+// RequestDropped учитывает задачу, которую отбросили без вызова Push Service:
+// по поездке пришла координата или задача не поместилась в очередь.
 func (m *Metrics) RequestDropped(ctx context.Context) {
 	m.requests.Add(ctx, 1, metric.WithAttributes(attribute.String("result", resultDropped)))
+}
+
+// StaleRowsRead записывает, сколько строк выборки сканер прочитал за один тик.
+func (m *Metrics) StaleRowsRead(ctx context.Context, rows int) {
+	m.staleRowsRead.Record(ctx, int64(rows))
 }
 
 // RegisterPositionGauges регистрирует метрики, значение которых читается в момент

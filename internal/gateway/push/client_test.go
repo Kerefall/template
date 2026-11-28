@@ -32,6 +32,9 @@ func TestRequestPosition_SendsCommand(t *testing.T) {
 
 	require.NoError(t, client.RequestPosition(context.Background(), driver, tripID))
 
+	requestID, ok := got["request_id"].(string)
+	require.True(t, ok, "request_id обязателен по контракту Push Service")
+	require.NotEmpty(t, requestID)
 	require.Equal(t, "REQUEST_POSITION", got["kind"])
 	require.Equal(t, driver.String(), got["recipient_id"])
 	require.Equal(t, map[string]any{"trip_id": tripID.String()}, got["data"])
@@ -92,4 +95,28 @@ func TestRequestPosition_Timeout(t *testing.T) {
 	err := client.RequestPosition(context.Background(), uuid.New(), uuid.New())
 
 	require.ErrorIs(t, err, push.ErrTransport)
+}
+
+func TestRequestPosition_RequestIDIsUniquePerCall(t *testing.T) {
+	ids := make(chan string, 2)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var got map[string]any
+		body, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(body, &got)
+		id, _ := got["request_id"].(string)
+		ids <- id
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	t.Cleanup(srv.Close)
+
+	client := push.New(srv.URL, time.Second)
+	t.Cleanup(client.Close)
+
+	driver, tripID := uuid.New(), uuid.New()
+	require.NoError(t, client.RequestPosition(context.Background(), driver, tripID))
+	require.NoError(t, client.RequestPosition(context.Background(), driver, tripID))
+
+	first, second := <-ids, <-ids
+	require.NotEmpty(t, first)
+	require.NotEqual(t, first, second, "у каждого вызова свой request_id")
 }

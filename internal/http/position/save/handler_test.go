@@ -85,6 +85,19 @@ func TestHandle_InvalidBody(t *testing.T) {
 		"missing longitude":      `{"coordinates": {"latitude": 1}, "recorded_at": "2026-08-24T12:00:05Z"}`,
 		"unparsable recorded_at": `{"coordinates": {"latitude": 1, "longitude": 2}, "recorded_at": "yesterday"}`,
 		"unknown field":          `{"coordinates": {"latitude": 1, "longitude": 2}, "recorded_at": "2026-08-24T12:00:05Z", "id": 1}`,
+		"unknown nested field":   `{"coordinates": {"latitude": 1, "longitude": 2, "altitude": 3}, "recorded_at": "2026-08-24T12:00:05Z"}`,
+		"null coordinates":       `{"coordinates": null, "recorded_at": "2026-08-24T12:00:05Z"}`,
+		"coordinates not object": `{"coordinates": [1, 2], "recorded_at": "2026-08-24T12:00:05Z"}`,
+		"latitude is a string":   `{"coordinates": {"latitude": "1", "longitude": 2}, "recorded_at": "2026-08-24T12:00:05Z"}`,
+		"body is an array":       `[]`,
+		"body is null":           `null`,
+		// encoding/json сопоставляет ключи структуры без учёта регистра: такие поля
+		// не должны подменять сохраняемые значения.
+		"latitude in other case": `{"coordinates": {"latitude": 1, "Latitude": 7, "longitude": 2}, "recorded_at": "2026-08-24T12:00:05Z"}`,
+		"only Latitude":          `{"coordinates": {"Latitude": 7, "longitude": 2}, "recorded_at": "2026-08-24T12:00:05Z"}`,
+		"COORDINATES in upper":   `{"coordinates": {"latitude": 1, "longitude": 2}, "COORDINATES": {"latitude": 7, "longitude": 8}, "recorded_at": "2026-08-24T12:00:05Z"}`,
+		"RECORDED_AT in upper": `{"coordinates": {"latitude": 1, "longitude": 2}, "recorded_at": "2026-08-24T12:00:05Z",` +
+			` "RECORDED_AT": "2026-01-01T00:00:00Z"}`,
 	}
 
 	for name, body := range cases {

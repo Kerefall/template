@@ -49,6 +49,7 @@ func newFixture(t *testing.T, cfg Config) fixture {
 	f.metrics.EXPECT().StaleCheck(gomock.Any(), gomock.Any()).AnyTimes()
 	f.metrics.EXPECT().RequestFinished(gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes()
 	f.metrics.EXPECT().RequestDropped(gomock.Any()).AnyTimes()
+	f.metrics.EXPECT().StaleRowsRead(gomock.Any(), gomock.Any()).AnyTimes()
 
 	if cfg.Workers == 0 {
 		cfg.Workers = 1
@@ -61,6 +62,9 @@ func newFixture(t *testing.T, cfg Config) fixture {
 	}
 	if cfg.RequestTimeout == 0 {
 		cfg.RequestTimeout = time.Second
+	}
+	if cfg.QueryTimeout == 0 {
+		cfg.QueryTimeout = time.Second
 	}
 	cfg.CheckInterval = time.Second
 	cfg.StaleAfter = time.Minute

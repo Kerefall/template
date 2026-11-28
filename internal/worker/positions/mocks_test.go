@@ -156,6 +156,18 @@ func (mr *MockmetricsMockRecorder) StaleCheck(ctx, result any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "StaleCheck", reflect.TypeOf((*Mockmetrics)(nil).StaleCheck), ctx, result)
 }
 
+// StaleRowsRead mocks base method.
+func (m *Mockmetrics) StaleRowsRead(ctx context.Context, rows int) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "StaleRowsRead", ctx, rows)
+}
+
+// StaleRowsRead indicates an expected call of StaleRowsRead.
+func (mr *MockmetricsMockRecorder) StaleRowsRead(ctx, rows any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "StaleRowsRead", reflect.TypeOf((*Mockmetrics)(nil).StaleRowsRead), ctx, rows)
+}
+
 // MockTicker is a mock of Ticker interface.
 type MockTicker struct {
 	ctrl     *gomock.Controller

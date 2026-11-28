@@ -19,9 +19,11 @@ migrate-down:
 run:
 	go run ./cmd/service
 
-# Все тесты с -race; покрытие считается по usecase и domain и печатается в конце.
+# Все тесты с -race, включая интеграционные на PostgreSQL (тег integration):
+# нужна база (tripgoctl environment start) и make migrate. Покрытие считается
+# по usecase и domain и печатается в конце.
 test:
-	go test -race -count=1 \
+	go test -race -count=1 -tags=integration \
 		-coverprofile=coverage.out \
 		-coverpkg=./internal/usecase/...,./internal/domain/... \
 		./...

@@ -1,9 +1,10 @@
 package save
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
+	"slices"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -14,52 +15,74 @@ import (
 	"github.com/Kerefall/template/internal/model"
 )
 
+// Допустимые поля тела запроса. Имена сравниваются точно, с учётом регистра:
+// encoding/json при разборе в структуру сопоставляет ключи без учёта регистра,
+// и тогда лишний "Latitude" или "RECORDED_AT" молча переписал бы значение.
+var (
+	bodyFields        = []string{"coordinates", "recorded_at"}
+	coordinatesFields = []string{"latitude", "longitude"}
+)
+
 // parseInput разбирает тело запроса. Здесь проверяется только форма JSON, а диапазоны
 // координат и «время из будущего» проверяет домен.
+//
+// Тело разбирается в map, а не в структуру: так видны точные имена ключей, и любой
+// ключ, кроме разрешённых (в том числе отличающийся только регистром), даёт 400.
 func parseInput(tripID uuid.UUID, body []byte) (model.SavePositionInput, error) {
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(body, &raw); err != nil {
-		return model.SavePositionInput{}, domainerror.InvalidRequest("request body must be a valid JSON object")
+	raw, err := parseObject(body, "", bodyFields)
+	if err != nil {
+		return model.SavePositionInput{}, err
 	}
 
-	for _, key := range []string{"coordinates", "recorded_at"} {
-		if !present(raw, key) {
-			return model.SavePositionInput{}, domainerror.InvalidRequest(fmt.Sprintf("field %q is required", key))
-		}
+	coordinates, err := parseObject(raw["coordinates"], "coordinates.", coordinatesFields)
+	if err != nil {
+		return model.SavePositionInput{}, err
 	}
 
-	var coordinates map[string]json.RawMessage
-	if err := json.Unmarshal(raw["coordinates"], &coordinates); err != nil {
-		return model.SavePositionInput{}, domainerror.InvalidRequest(`field "coordinates" must be an object`)
+	var latitude, longitude float64
+	if err := json.Unmarshal(coordinates["latitude"], &latitude); err != nil {
+		return model.SavePositionInput{}, domainerror.InvalidRequest(`field "coordinates.latitude" must be a number`)
 	}
-	for _, key := range []string{"latitude", "longitude"} {
-		if !present(coordinates, key) {
-			return model.SavePositionInput{}, domainerror.InvalidRequest(fmt.Sprintf("field \"coordinates.%s\" is required", key))
-		}
+	if err := json.Unmarshal(coordinates["longitude"], &longitude); err != nil {
+		return model.SavePositionInput{}, domainerror.InvalidRequest(`field "coordinates.longitude" must be a number`)
 	}
 
-	dec := json.NewDecoder(bytes.NewReader(body))
-	dec.DisallowUnknownFields()
-
-	var data api.PositionData
-	if err := dec.Decode(&data); err != nil {
-		// Сюда попадают и неизвестные поля, и recorded_at не в формате RFC 3339.
-		return model.SavePositionInput{}, domainerror.InvalidRequest(
-			"request body has unknown fields or fields of the wrong type (recorded_at must be an RFC 3339 date-time)",
-		)
+	var recordedAt time.Time
+	if err := json.Unmarshal(raw["recorded_at"], &recordedAt); err != nil {
+		return model.SavePositionInput{}, domainerror.InvalidRequest(`field "recorded_at" must be an RFC 3339 date-time`)
 	}
 
 	return model.SavePositionInput{
 		TripID:     tripID,
-		Point:      trip.Point{Latitude: data.Coordinates.Latitude, Longitude: data.Coordinates.Longitude},
-		RecordedAt: data.RecordedAt,
+		Point:      trip.Point{Latitude: latitude, Longitude: longitude},
+		RecordedAt: recordedAt,
 	}, nil
 }
 
-func present(m map[string]json.RawMessage, key string) bool {
-	value, ok := m[key]
+// parseObject разбирает JSON-объект и проверяет, что в нём есть все поля allowed
+// (не null) и нет ни одного другого. prefix - путь объекта для текста ошибки.
+func parseObject(data []byte, prefix string, allowed []string) (map[string]json.RawMessage, error) {
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(data, &obj); err != nil || obj == nil {
+		if prefix == "" {
+			return nil, domainerror.InvalidRequest("request body must be a valid JSON object")
+		}
 
-	return ok && string(value) != "null"
+		return nil, domainerror.InvalidRequest(fmt.Sprintf("field %q must be an object", prefix[:len(prefix)-1]))
+	}
+
+	for key := range obj {
+		if !slices.Contains(allowed, key) {
+			return nil, domainerror.InvalidRequest(fmt.Sprintf("unknown field %q", prefix+key))
+		}
+	}
+	for _, key := range allowed {
+		if value, ok := obj[key]; !ok || string(value) == "null" {
+			return nil, domainerror.InvalidRequest(fmt.Sprintf("field %q is required", prefix+key))
+		}
+	}
+
+	return obj, nil
 }
 
 func toResponse(p position.Position) api.TripPosition {

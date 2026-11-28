@@ -26,6 +26,7 @@ type (
 		StaleCheck(ctx context.Context, result string)
 		RequestFinished(ctx context.Context, success bool, d time.Duration)
 		RequestDropped(ctx context.Context)
+		StaleRowsRead(ctx context.Context, rows int)
 	}
 
 	// Ticker - тикер за интерфейсом: в тестах подставляется управляемая реализация.

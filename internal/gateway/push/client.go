@@ -29,6 +29,9 @@ const (
 )
 
 type request struct {
+	// RequestID обязателен по контракту: без него Push Service отвечает 400.
+	// Новый на каждый вызов, по нему запрос находится в логах Push Service.
+	RequestID   string      `json:"request_id"`
 	Kind        string      `json:"kind"`
 	RecipientID uuid.UUID   `json:"recipient_id"`
 	Data        requestData `json:"data"`
@@ -96,7 +99,11 @@ func (c *Client) RequestPosition(ctx context.Context, driverID, tripID uuid.UUID
 }
 
 func (c *Client) send(ctx context.Context, driverID, tripID uuid.UUID) error {
+	requestID := uuid.NewString()
+	trace.SpanFromContext(ctx).SetAttributes(attribute.String("push.request_id", requestID))
+
 	body, err := json.Marshal(request{
+		RequestID:   requestID,
 		Kind:        kindPosition,
 		RecipientID: driverID,
 		Data:        requestData{TripID: tripID},
