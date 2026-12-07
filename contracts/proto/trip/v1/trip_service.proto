@@ -1,0 +1,121 @@
+syntax = "proto3";
+
+package tripgo.trip.v1;
+
+option go_package = "github.com/Kerefall/template/internal/generated/trip/v1;tripv1";
+
+import "google/protobuf/timestamp.proto";
+
+// Сервис поездок. Те же операции, что и в HTTP API (contracts/openapi),
+// над теми же usecase. Ошибки отдаются кодами gRPC:
+//   валидация            -> INVALID_ARGUMENT
+//   поездки нет          -> NOT_FOUND
+//   поездка завершена    -> FAILED_PRECONDITION
+//   водитель занят       -> ALREADY_EXISTS
+//   прочее               -> INTERNAL
+service TripService {
+  // Создаёт активную поездку.
+  rpc CreateTrip(CreateTripRequest) returns (Trip);
+  // Возвращает поездку по идентификатору.
+  rpc GetTrip(GetTripRequest) returns (Trip);
+  // Завершает активную поездку.
+  rpc FinishTrip(FinishTripRequest) returns (Trip);
+  // Сохраняет координату активной поездки.
+  rpc AddPosition(AddPositionRequest) returns (Position);
+  // Возвращает весь маршрут поездки по recorded_at по возрастанию.
+  rpc ListPositions(ListPositionsRequest) returns (ListPositionsResponse);
+
+  // Подписка на координаты активной поездки: каждая сохранённая координата
+  // приходит в поток сразу после сохранения (через HTTP или gRPC). Подписчиков
+  // у поездки может быть несколько. Поток заканчивается:
+  //   OK                  - поездка завершена;
+  //   RESOURCE_EXHAUSTED  - клиент не успевал читать, переполнился его буфер;
+  //   UNAVAILABLE         - сервис останавливается.
+  // Подписка на несуществующую поездку - NOT_FOUND, на завершённую -
+  // FAILED_PRECONDITION. Уже сохранённые точки поток не повторяет: их отдаёт
+  // ListPositions.
+  rpc WatchTripPositions(WatchTripPositionsRequest) returns (stream Position);
+}
+
+// Координаты в градусах. Оба поля обязательны: сообщение Coordinates должно
+// быть передано, отсутствие (null) даёт INVALID_ARGUMENT.
+message Coordinates {
+  double latitude = 1;
+  double longitude = 2;
+}
+
+enum TripStatus {
+  TRIP_STATUS_UNSPECIFIED = 0;
+  TRIP_STATUS_ACTIVE = 1;
+  TRIP_STATUS_COMPLETED = 2;
+}
+
+message Trip {
+  // UUID поездки.
+  string id = 1;
+  // UUID пассажира.
+  string user_id = 2;
+  // UUID водителя.
+  string driver_id = 3;
+  Coordinates start_point = 4;
+  Coordinates end_point = 5;
+  // Стоимость в целых рублях, как в HTTP-контракте.
+  int64 price = 6;
+  TripStatus status = 7;
+  google.protobuf.Timestamp started_at = 8;
+  // Не заполнено, пока поездка активна.
+  google.protobuf.Timestamp finished_at = 9;
+  // Не заполнено, пока координат не было.
+  google.protobuf.Timestamp last_position_at = 10;
+}
+
+message Position {
+  int64 id = 1;
+  // UUID поездки.
+  string trip_id = 2;
+  Coordinates coordinates = 3;
+  // Когда координата зафиксирована на устройстве.
+  google.protobuf.Timestamp recorded_at = 4;
+}
+
+message CreateTripRequest {
+  string user_id = 1;
+  string driver_id = 2;
+  Coordinates start_point = 3;
+  Coordinates end_point = 4;
+  // Стоимость в целых рублях, не меньше нуля.
+  int64 price = 5;
+}
+
+message GetTripRequest {
+  string trip_id = 1;
+}
+
+message FinishTripRequest {
+  string trip_id = 1;
+}
+
+message AddPositionRequest {
+  string trip_id = 1;
+  Coordinates coordinates = 2;
+  // Обязательное поле.
+  google.protobuf.Timestamp recorded_at = 3;
+}
+
+message ListPositionsRequest {
+  string trip_id = 1;
+  // Фильтры from, to, limit были в заготовке контракта, но HTTP-ручка
+  // GET /api/v1/trips/{tripId}/positions их не поддерживает, а оба транспорта
+  // должны отдавать одни и те же данные. Номера и имена зарезервированы,
+  // чтобы их не заняли поля с другим смыслом.
+  reserved 2, 3, 4;
+  reserved "from", "to", "limit";
+}
+
+message ListPositionsResponse {
+  repeated Position positions = 1;
+}
+
+message WatchTripPositionsRequest {
+  string trip_id = 1;
+}

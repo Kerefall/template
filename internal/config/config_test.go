@@ -19,6 +19,8 @@ func setRequiredEnv(t *testing.T) {
 	t.Setenv("DATABASE_CONNECT_TIMEOUT", "5s")
 	t.Setenv("DATABASE_QUERY_TIMEOUT", "3s")
 	t.Setenv("PUSH_HTTP_URL", "http://localhost:9000")
+	t.Setenv("PUSH_GRPC_ADDR", "localhost:9095")
+	t.Setenv("BROKER_BROKERS", "localhost:19092")
 }
 
 func TestLoadConfig(t *testing.T) {
@@ -96,6 +98,7 @@ func TestLoadConfigPositionDefaults(t *testing.T) {
 		cfg.PositionWorkers != 4 ||
 		cfg.PositionQueueSize != 100 ||
 		cfg.PositionScanBatchSize != 100 ||
+		cfg.PositionStreamBufferSize != 64 ||
 		cfg.PushRequestTimeout != time.Second {
 		t.Errorf("unexpected default position settings: %+v", cfg)
 	}
@@ -127,11 +130,74 @@ func TestLoadConfigInvalidPositionValues(t *testing.T) {
 
 func TestLoadConfigMissingPushURL(t *testing.T) {
 	setRequiredEnv(t)
+	t.Setenv("PUSH_TRANSPORT", "http")
 	if err := os.Unsetenv("PUSH_HTTP_URL"); err != nil {
 		t.Fatal(err)
 	}
 
 	if _, err := LoadConfig(); err == nil {
-		t.Fatal("expected an error when PUSH_HTTP_URL is not set")
+		t.Fatal("expected an error when PUSH_TRANSPORT=http and PUSH_HTTP_URL is not set")
+	}
+}
+
+func TestLoadConfigMissingPushGRPCAddr(t *testing.T) {
+	setRequiredEnv(t)
+	if err := os.Unsetenv("PUSH_GRPC_ADDR"); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := LoadConfig(); err == nil {
+		t.Fatal("expected an error when PUSH_GRPC_ADDR is not set (grpc is the default transport)")
+	}
+}
+
+func TestLoadConfigUnknownPushTransport(t *testing.T) {
+	setRequiredEnv(t)
+	t.Setenv("PUSH_TRANSPORT", "smoke-signals")
+
+	if _, err := LoadConfig(); err == nil {
+		t.Fatal("expected an error for an unknown PUSH_TRANSPORT")
+	}
+}
+
+func TestLoadConfigBrokerDefaults(t *testing.T) {
+	setRequiredEnv(t)
+	t.Setenv("BROKER_BROKERS", "a:1, b:2")
+
+	cfg, err := LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if cfg.PushTransport != PushTransportGRPC ||
+		cfg.GRPCAddr != ":9091" ||
+		len(cfg.BrokerBrokers) != 2 || cfg.BrokerBrokers[1] != "b:2" ||
+		cfg.TripEventsTopic != "trip.events.v1" ||
+		cfg.TripCommandsTopic != "trip.commands.v1" ||
+		cfg.TripCommandsDLQTopic != "trip.commands.v1.dlq" ||
+		cfg.ConsumerGroup != "trip-service" ||
+		cfg.ConsumerConcurrency != 4 ||
+		cfg.BrokerPublishTimeout != 2*time.Second {
+		t.Errorf("unexpected broker settings: %+v", cfg)
+	}
+}
+
+func TestLoadConfigMissingBrokers(t *testing.T) {
+	setRequiredEnv(t)
+	if err := os.Unsetenv("BROKER_BROKERS"); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := LoadConfig(); err == nil {
+		t.Fatal("expected an error when BROKER_BROKERS is not set")
+	}
+}
+
+func TestLoadConfigInvalidStreamBuffer(t *testing.T) {
+	setRequiredEnv(t)
+	t.Setenv("POSITION_STREAM_BUFFER_SIZE", "0")
+
+	if _, err := LoadConfig(); err == nil {
+		t.Fatal("expected an error when POSITION_STREAM_BUFFER_SIZE is zero")
 	}
 }

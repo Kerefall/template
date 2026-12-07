@@ -1,13 +1,16 @@
 -include .env
 export
 
-.PHONY: generate migrate migrate-down run test test-integration lint fmt check-layers
+.PHONY: generate migrate migrate-down run send-command test test-integration lint fmt check-layers
 
-# OpenAPI-код и моки (mocks_test.go рядом с кодом, коммитятся).
+# OpenAPI-код, protobuf/gRPC-код и моки (всё коммитится).
+# protoc не нужен: buf и плагины protoc-gen-go, protoc-gen-go-grpc подключены
+# в go.mod как инструменты (go tool ...), конфиг - buf.yaml и buf.gen.yaml.
 generate:
 	go tool oapi-codegen \
 		-config api/oapi-codegen.yaml \
 		contracts/openapi/trip-service.openapi.yaml
+	go tool buf generate
 	go generate ./...
 
 migrate:
@@ -19,6 +22,11 @@ migrate-down:
 run:
 	go run ./cmd/service
 
+# Отправить CreateTripCommand с traceparent (трейс виден в Jaeger целиком).
+# Флаги: make send-command ARGS="-repeat 2" или ARGS="-invalid".
+send-command:
+	go run ./cmd/sendcommand $(ARGS)
+
 # Все тесты с -race, включая интеграционные на PostgreSQL (тег integration):
 # нужна база (tripgoctl environment start) и make migrate. Покрытие считается
 # по usecase и domain и печатается в конце.
@@ -29,9 +37,9 @@ test:
 		./...
 	@go tool cover -func=coverage.out | tail -n 1
 
-# Интеграционные тесты репозитория: нужна база (tripgoctl environment start) и make migrate.
+# Интеграционные тесты: нужны база и брокер (tripgoctl environment start) и make migrate.
 test-integration:
-	go test -race -count=1 -tags=integration ./internal/repository/...
+	go test -race -count=1 -tags=integration ./internal/repository/... ./internal/infra/kafka/...
 
 lint:
 	golangci-lint run ./...

@@ -28,4 +28,9 @@ type (
 	staleQueue interface {
 		Cancel(tripID uuid.UUID)
 	}
+
+	// positionStream раздаёт сохранённую координату подписчикам поездки.
+	positionStream interface {
+		Publish(p position.Position)
+	}
 )

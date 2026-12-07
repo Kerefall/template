@@ -128,3 +128,74 @@ func TestCreate_HistoryErrorFailsWholeTx(t *testing.T) {
 
 	require.ErrorIs(t, err, boom)
 }
+
+func TestCreateFromCommand_NewCommand(t *testing.T) {
+	f := newFixture(t)
+	commandID := uuid.New()
+
+	var (
+		saved        trip.Trip
+		markedTripID uuid.UUID
+	)
+	f.runInTx()
+	// command_id пишется раньше поездки, в той же транзакции и с её id.
+	gomock.InOrder(
+		f.repo.EXPECT().MarkCommandProcessed(gomock.Any(), commandID, gomock.Any()).
+			DoAndReturn(func(_ context.Context, _, tripID uuid.UUID) (bool, error) {
+				markedTripID = tripID
+				return true, nil
+			}),
+		f.repo.EXPECT().Save(gomock.Any(), gomock.Any()).
+			DoAndReturn(func(_ context.Context, tr trip.Trip) error {
+				saved = tr
+				return nil
+			}),
+		f.repo.EXPECT().AddStatusHistory(gomock.Any(), gomock.Any()).Return(nil),
+	)
+	f.metrics.EXPECT().TripCreated(gomock.Any())
+
+	got, err := f.uc.CreateFromCommand(context.Background(), commandID, validInput())
+
+	require.NoError(t, err)
+	require.Equal(t, saved.ID, got.ID)
+	require.Equal(t, got.ID, markedTripID)
+}
+
+// Повторная доставка: команда уже есть в processed_commands, поездка не создаётся.
+func TestCreateFromCommand_Duplicate(t *testing.T) {
+	f := newFixture(t)
+	commandID := uuid.New()
+
+	f.runInTx()
+	f.repo.EXPECT().MarkCommandProcessed(gomock.Any(), commandID, gomock.Any()).Return(false, nil)
+	// Save, история и метрика не вызываются: ожидания не заданы.
+
+	_, err := f.uc.CreateFromCommand(context.Background(), commandID, validInput())
+
+	require.ErrorIs(t, err, trip.ErrCommandProcessed)
+}
+
+// Новая команда, но водитель занят: это конфликт, а не повтор.
+func TestCreateFromCommand_DriverBusy(t *testing.T) {
+	f := newFixture(t)
+	commandID := uuid.New()
+
+	f.runInTx()
+	f.repo.EXPECT().MarkCommandProcessed(gomock.Any(), commandID, gomock.Any()).Return(true, nil)
+	f.repo.EXPECT().Save(gomock.Any(), gomock.Any()).Return(trip.ErrDriverBusy)
+
+	_, err := f.uc.CreateFromCommand(context.Background(), commandID, validInput())
+
+	require.ErrorIs(t, err, trip.ErrDriverBusy)
+	require.NotErrorIs(t, err, trip.ErrCommandProcessed)
+}
+
+func TestCreateFromCommand_EmptyCommandID(t *testing.T) {
+	f := newFixture(t)
+
+	_, err := f.uc.CreateFromCommand(context.Background(), uuid.Nil, validInput())
+
+	var validationErr *trip.ValidationError
+	require.ErrorAs(t, err, &validationErr)
+	require.Equal(t, "command_id", validationErr.Field)
+}

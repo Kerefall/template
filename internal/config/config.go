@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -29,9 +30,30 @@ type Config struct {
 	PositionWorkers       int
 	PositionQueueSize     int
 	PositionScanBatchSize int
-	PushHTTPURL           string
-	PushRequestTimeout    time.Duration
+	// PositionStreamBufferSize - буфер одного подписчика WatchTripPositions.
+	PositionStreamBufferSize int
+	PushHTTPURL              string
+	PushRequestTimeout       time.Duration
+
+	// gRPC и брокер (работа 4).
+	GRPCAddr string
+	// PushTransport - через что ходим в Push Service: grpc (по умолчанию) или http.
+	PushTransport        string
+	PushGRPCAddr         string
+	BrokerBrokers        []string
+	BrokerPublishTimeout time.Duration
+	TripEventsTopic      string
+	TripCommandsTopic    string
+	TripCommandsDLQTopic string
+	ConsumerGroup        string
+	ConsumerConcurrency  int
 }
+
+// Транспорты Push Service.
+const (
+	PushTransportGRPC = "grpc"
+	PushTransportHTTP = "http"
+)
 
 func (c Config) validate() error {
 	if c.HTTPAddr == "" {
@@ -89,11 +111,49 @@ func (c Config) validate() error {
 	if c.PositionScanBatchSize <= 0 {
 		return fmt.Errorf("POSITION_SCAN_BATCH_SIZE must be positive")
 	}
-	if c.PushHTTPURL == "" {
-		return fmt.Errorf("PUSH_HTTP_URL must not be empty")
+	if c.PositionStreamBufferSize <= 0 {
+		return fmt.Errorf("POSITION_STREAM_BUFFER_SIZE must be positive")
+	}
+	switch c.PushTransport {
+	case PushTransportGRPC:
+		if c.PushGRPCAddr == "" {
+			return fmt.Errorf("PUSH_GRPC_ADDR must not be empty")
+		}
+	case PushTransportHTTP:
+		if c.PushHTTPURL == "" {
+			return fmt.Errorf("PUSH_HTTP_URL must not be empty")
+		}
+	default:
+		return fmt.Errorf("PUSH_TRANSPORT must be %q or %q", PushTransportGRPC, PushTransportHTTP)
 	}
 	if c.PushRequestTimeout <= 0 {
 		return fmt.Errorf("PUSH_REQUEST_TIMEOUT must be positive")
+	}
+
+	return c.validateBroker()
+}
+
+func (c Config) validateBroker() error {
+	if c.GRPCAddr == "" {
+		return fmt.Errorf("GRPC_ADDR must not be empty")
+	}
+	if len(c.BrokerBrokers) == 0 {
+		return fmt.Errorf("BROKER_BROKERS must not be empty")
+	}
+	if c.BrokerPublishTimeout <= 0 {
+		return fmt.Errorf("BROKER_PUBLISH_TIMEOUT must be positive")
+	}
+	if c.TripEventsTopic == "" || c.TripCommandsTopic == "" || c.TripCommandsDLQTopic == "" {
+		return fmt.Errorf("TRIP_EVENTS_TOPIC, TRIP_COMMANDS_TOPIC and TRIP_COMMANDS_DLQ_TOPIC must not be empty")
+	}
+	if c.TripCommandsTopic == c.TripCommandsDLQTopic {
+		return fmt.Errorf("TRIP_COMMANDS_DLQ_TOPIC must differ from TRIP_COMMANDS_TOPIC")
+	}
+	if c.ConsumerGroup == "" {
+		return fmt.Errorf("CONSUMER_GROUP must not be empty")
+	}
+	if c.ConsumerConcurrency <= 0 {
+		return fmt.Errorf("CONSUMER_CONCURRENCY must be positive")
 	}
 
 	return nil
@@ -217,22 +277,69 @@ func LoadConfig() (Config, error) {
 	if cfg.PositionScanBatchSize, err = optionalInt("POSITION_SCAN_BATCH_SIZE", 100); err != nil {
 		return Config{}, err
 	}
+	if cfg.PositionStreamBufferSize, err = optionalInt("POSITION_STREAM_BUFFER_SIZE", 64); err != nil {
+		return Config{}, err
+	}
 	if cfg.PushRequestTimeout, err = optionalDuration("PUSH_REQUEST_TIMEOUT", time.Second); err != nil {
 		return Config{}, err
 	}
 
-	// Адрес Push Service tripgoctl кладёт в .env, без него сервис не стартует.
-	value, ok = os.LookupEnv("PUSH_HTTP_URL")
-	if !ok {
-		return Config{}, fmt.Errorf("required environment variable PUSH_HTTP_URL is not set")
+	// Push Service: по умолчанию gRPC (работа 4). Адрес выбранного транспорта
+	// tripgoctl кладёт в .env, без него сервис не стартует (проверяет validate).
+	cfg.PushTransport = optionalString("PUSH_TRANSPORT", PushTransportGRPC)
+	cfg.PushHTTPURL = os.Getenv("PUSH_HTTP_URL")
+	cfg.PushGRPCAddr = os.Getenv("PUSH_GRPC_ADDR")
+
+	if err := loadBroker(&cfg); err != nil {
+		return Config{}, err
 	}
-	cfg.PushHTTPURL = value
 
 	if err := cfg.validate(); err != nil {
 		return Config{}, err
 	}
 
 	return cfg, nil
+}
+
+// loadBroker читает настройки gRPC-сервера и брокера. Адрес брокера приходит из
+// .env от tripgoctl и обязателен, остальное - со значениями по умолчанию из задания.
+func loadBroker(cfg *Config) error {
+	var err error
+
+	cfg.GRPCAddr = optionalString("GRPC_ADDR", ":9091")
+	cfg.TripEventsTopic = optionalString("TRIP_EVENTS_TOPIC", "trip.events.v1")
+	cfg.TripCommandsTopic = optionalString("TRIP_COMMANDS_TOPIC", "trip.commands.v1")
+	cfg.TripCommandsDLQTopic = optionalString("TRIP_COMMANDS_DLQ_TOPIC", "trip.commands.v1.dlq")
+	cfg.ConsumerGroup = optionalString("CONSUMER_GROUP", "trip-service")
+
+	if cfg.ConsumerConcurrency, err = optionalInt("CONSUMER_CONCURRENCY", 4); err != nil {
+		return err
+	}
+	if cfg.BrokerPublishTimeout, err = optionalDuration("BROKER_PUBLISH_TIMEOUT", 2*time.Second); err != nil {
+		return err
+	}
+
+	value, ok := os.LookupEnv("BROKER_BROKERS")
+	if !ok {
+		return fmt.Errorf("required environment variable BROKER_BROKERS is not set")
+	}
+	for _, broker := range strings.Split(value, ",") {
+		if broker = strings.TrimSpace(broker); broker != "" {
+			cfg.BrokerBrokers = append(cfg.BrokerBrokers, broker)
+		}
+	}
+
+	return nil
+}
+
+// optionalString читает строку из окружения; если переменной нет или она
+// пустая, возвращает значение по умолчанию.
+func optionalString(key, def string) string {
+	if value, ok := os.LookupEnv(key); ok && value != "" {
+		return value
+	}
+
+	return def
 }
 
 // optionalDuration читает длительность из окружения; если переменной нет

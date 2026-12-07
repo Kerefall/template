@@ -181,3 +181,39 @@ func (mr *MockstaleQueueMockRecorder) Cancel(tripID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Cancel", reflect.TypeOf((*MockstaleQueue)(nil).Cancel), tripID)
 }
+
+// MockpositionStream is a mock of positionStream interface.
+type MockpositionStream struct {
+	ctrl     *gomock.Controller
+	recorder *MockpositionStreamMockRecorder
+	isgomock struct{}
+}
+
+// MockpositionStreamMockRecorder is the mock recorder for MockpositionStream.
+type MockpositionStreamMockRecorder struct {
+	mock *MockpositionStream
+}
+
+// NewMockpositionStream creates a new mock instance.
+func NewMockpositionStream(ctrl *gomock.Controller) *MockpositionStream {
+	mock := &MockpositionStream{ctrl: ctrl}
+	mock.recorder = &MockpositionStreamMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockpositionStream) EXPECT() *MockpositionStreamMockRecorder {
+	return m.recorder
+}
+
+// Publish mocks base method.
+func (m *MockpositionStream) Publish(p position.Position) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "Publish", p)
+}
+
+// Publish indicates an expected call of Publish.
+func (mr *MockpositionStreamMockRecorder) Publish(p any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Publish", reflect.TypeOf((*MockpositionStream)(nil).Publish), p)
+}

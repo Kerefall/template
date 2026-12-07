@@ -15,6 +15,7 @@ import (
 
 	trip "github.com/Kerefall/template/internal/domain/trip"
 	model "github.com/Kerefall/template/internal/model"
+	uuid "github.com/google/uuid"
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -54,6 +55,21 @@ func (m *MocktripRepository) AddStatusHistory(ctx context.Context, change model.
 func (mr *MocktripRepositoryMockRecorder) AddStatusHistory(ctx, change any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AddStatusHistory", reflect.TypeOf((*MocktripRepository)(nil).AddStatusHistory), ctx, change)
+}
+
+// MarkCommandProcessed mocks base method.
+func (m *MocktripRepository) MarkCommandProcessed(ctx context.Context, commandID, tripID uuid.UUID) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "MarkCommandProcessed", ctx, commandID, tripID)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// MarkCommandProcessed indicates an expected call of MarkCommandProcessed.
+func (mr *MocktripRepositoryMockRecorder) MarkCommandProcessed(ctx, commandID, tripID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "MarkCommandProcessed", reflect.TypeOf((*MocktripRepository)(nil).MarkCommandProcessed), ctx, commandID, tripID)
 }
 
 // Save mocks base method.

@@ -4,6 +4,8 @@ package create
 import (
 	"context"
 
+	"github.com/google/uuid"
+
 	"github.com/Kerefall/template/internal/domain/trip"
 	"github.com/Kerefall/template/internal/model"
 )
@@ -12,6 +14,8 @@ type (
 	tripRepository interface {
 		Save(ctx context.Context, t trip.Trip) error
 		AddStatusHistory(ctx context.Context, change model.StatusChange) error
+		// MarkCommandProcessed записывает command_id; false - команда уже была.
+		MarkCommandProcessed(ctx context.Context, commandID, tripID uuid.UUID) (bool, error)
 	}
 
 	txManager interface {

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"time"
 
 	"github.com/google/uuid"
 
@@ -13,6 +12,7 @@ import (
 	api "github.com/Kerefall/template/internal/generated"
 	"github.com/Kerefall/template/internal/http/domainerror"
 	"github.com/Kerefall/template/internal/model"
+	"github.com/Kerefall/template/internal/timeformat"
 )
 
 // Допустимые поля тела запроса. Имена сравниваются точно, с учётом регистра:
@@ -47,8 +47,9 @@ func parseInput(tripID uuid.UUID, body []byte) (model.SavePositionInput, error) 
 		return model.SavePositionInput{}, domainerror.InvalidRequest(`field "coordinates.longitude" must be a number`)
 	}
 
-	var recordedAt time.Time
-	if err := json.Unmarshal(raw["recorded_at"], &recordedAt); err != nil {
+	// Не json.Unmarshal в time.Time: он принимает смещения вроде +03:60 и +24:00.
+	recordedAt, err := timeformat.UnmarshalRFC3339(raw["recorded_at"])
+	if err != nil {
 		return model.SavePositionInput{}, domainerror.InvalidRequest(`field "recorded_at" must be an RFC 3339 date-time`)
 	}
 

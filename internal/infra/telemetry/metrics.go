@@ -31,6 +31,8 @@ type Metrics struct {
 	requests        metric.Int64Counter
 	requestDuration metric.Float64Histogram
 	staleRowsRead   metric.Int64Histogram
+	eventsPublished metric.Int64Counter
+	commands        metric.Int64Counter
 }
 
 func newMetrics() (*Metrics, error) {
@@ -48,6 +50,8 @@ func newMetrics() (*Metrics, error) {
 		{&m.positionsSaved, "tripgo.positions.saved", "{position}", "Saved route positions."},
 		{&m.staleChecks, "tripgo.stale_checks", "{check}", "What the scanner did with a stale trip on a tick."},
 		{&m.requests, "tripgo.position_requests", "{request}", "Outcomes of position requests to Push Service."},
+		{&m.eventsPublished, "tripgo.events.published", "{event}", "Published events; result=error means the event is lost."},
+		{&m.commands, "tripgo.commands.consumed", "{command}", "How consumed trip commands ended: ok, duplicate or dlq."},
 	}
 	for _, c := range counters {
 		*c.target, err = m.meter.Int64Counter(c.name, metric.WithUnit(c.unit), metric.WithDescription(c.desc))
@@ -116,6 +120,24 @@ func (m *Metrics) RequestDropped(ctx context.Context) {
 // StaleRowsRead записывает, сколько строк выборки сканер прочитал за один тик.
 func (m *Metrics) StaleRowsRead(ctx context.Context, rows int) {
 	m.staleRowsRead.Record(ctx, int64(rows))
+}
+
+// EventPublished учитывает попытку публикации события: result = ok | error.
+func (m *Metrics) EventPublished(ctx context.Context, eventType string, ok bool) {
+	result := "ok"
+	if !ok {
+		result = resultError
+	}
+
+	m.eventsPublished.Add(ctx, 1, metric.WithAttributes(
+		attribute.String("event_type", eventType),
+		attribute.String("result", result),
+	))
+}
+
+// CommandConsumed учитывает, чем закончилась обработка команды: ok, duplicate или dlq.
+func (m *Metrics) CommandConsumed(ctx context.Context, result string) {
+	m.commands.Add(ctx, 1, metric.WithAttributes(attribute.String("result", result)))
 }
 
 // RegisterPositionGauges регистрирует метрики, значение которых читается в момент

@@ -23,6 +23,7 @@ type fixture struct {
 	tx      *MocktxManager
 	metrics *Mockmetrics
 	queue   *MockstaleQueue
+	stream  *MockpositionStream
 	uc      *save.UseCase
 }
 
@@ -35,8 +36,9 @@ func newFixture(t *testing.T) fixture {
 		tx:      NewMocktxManager(ctrl),
 		metrics: NewMockmetrics(ctrl),
 		queue:   NewMockstaleQueue(ctrl),
+		stream:  NewMockpositionStream(ctrl),
 	}
-	f.uc = save.New(f.repo, f.tx, f.metrics, f.queue, func() time.Time { return fixedNow })
+	f.uc = save.New(f.repo, f.tx, f.metrics, f.queue, f.stream, func() time.Time { return fixedNow })
 
 	return f
 }
@@ -72,6 +74,9 @@ func TestSave_Success(t *testing.T) {
 		})
 	f.metrics.EXPECT().PositionSaved(gomock.Any())
 	f.queue.EXPECT().Cancel(in.TripID) // по поездке пришла координата: опрос не нужен
+	// Сохранённая точка (уже с ID из бд) уходит подписчикам WatchTripPositions.
+	f.stream.EXPECT().Publish(gomock.Any()).
+		Do(func(p position.Position) { require.EqualValues(t, 42, p.ID) })
 
 	got, err := f.uc.Save(context.Background(), in)
 

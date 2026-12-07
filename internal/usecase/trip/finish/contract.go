@@ -24,4 +24,14 @@ type (
 	metrics interface {
 		TripCompleted(ctx context.Context)
 	}
+
+	// eventPublisher публикует событие о завершении поездки во внешний брокер.
+	eventPublisher interface {
+		PublishTripCompleted(ctx context.Context, event model.TripCompletedEvent) error
+	}
+
+	// tripStreams закрывает подписки на координаты завершённой поездки.
+	tripStreams interface {
+		CloseTrip(tripID uuid.UUID)
+	}
 )

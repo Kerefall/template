@@ -15,11 +15,19 @@ type UseCase struct {
 	tx      txManager
 	metrics metrics
 	queue   staleQueue
+	stream  positionStream
 	now     func() time.Time
 }
 
-func New(repo positionRepository, tx txManager, metrics metrics, queue staleQueue, now func() time.Time) *UseCase {
-	return &UseCase{repo: repo, tx: tx, metrics: metrics, queue: queue, now: now}
+func New(
+	repo positionRepository,
+	tx txManager,
+	metrics metrics,
+	queue staleQueue,
+	stream positionStream,
+	now func() time.Time,
+) *UseCase {
+	return &UseCase{repo: repo, tx: tx, metrics: metrics, queue: queue, stream: stream, now: now}
 }
 
 // Save сохраняет точку маршрута и двигает last_position_at в одной транзакции.
@@ -50,6 +58,9 @@ func (u *UseCase) Save(ctx context.Context, in model.SavePositionInput) (positio
 	u.metrics.PositionSaved(ctx)
 	// Координата пришла: опрашивать устройство по этой поездке уже не нужно.
 	u.queue.Cancel(saved.TripID)
+	// Подписчики WatchTripPositions получают точку только после коммита: в поток
+	// не попадёт координата, которой нет в бд.
+	u.stream.Publish(saved)
 
 	return saved, nil
 }
