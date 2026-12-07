@@ -1,0 +1,18 @@
+# Генерация Go-кода из contracts/proto: make generate (go tool buf generate).
+# protoc не нужен: buf и оба плагина подключены в go.mod как инструменты.
+version: v2
+managed:
+  enabled: true
+  override:
+    # push.proto - опубликованный контракт соседа, его не правим. Его go_package
+    # указывает на чужой модуль, поэтому путь пакета переопределяем здесь.
+    - file_option: go_package
+      path: push/v1/push.proto
+      value: github.com/Kerefall/template/internal/generated/push/v1;pushv1
+plugins:
+  - local: ["go", "tool", "protoc-gen-go"]
+    out: internal/generated
+    opt: paths=source_relative
+  - local: ["go", "tool", "protoc-gen-go-grpc"]
+    out: internal/generated
+    opt: paths=source_relative
