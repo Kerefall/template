@@ -2,7 +2,9 @@
 .env
 .tripgo/
 
-# Сборка
+# Сборка и отчёты
 bin/
+coverage.out
+report.json
 
 .DS_Store
