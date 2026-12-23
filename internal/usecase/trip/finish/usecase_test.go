@@ -2,6 +2,7 @@ package finish_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"testing"
@@ -98,4 +99,35 @@ func TestFinish_NotFound(t *testing.T) {
 	_, err := f.uc.Finish(context.Background(), id)
 
 	require.ErrorIs(t, err, trip.ErrTripNotFound)
+}
+
+// Ошибка любой записи должна дойти до менеджера транзакций, иначе он сделает
+// COMMIT, а клиент получит 200 по незавершённой поездке.
+func TestFinish_WriteErrorFailsWholeTx(t *testing.T) {
+	boom := errors.New("connection reset")
+	active := trip.Trip{ID: uuid.New(), Status: trip.StatusActive}
+
+	t.Run("update", func(t *testing.T) {
+		f := newFixture(t)
+		f.repo.EXPECT().GetForUpdate(gomock.Any(), active.ID).Return(active, nil)
+		f.repo.EXPECT().Update(gomock.Any(), gomock.Any()).Return(boom)
+		// История и метрика не вызываются: ожидания не заданы.
+
+		got, err := f.uc.Finish(context.Background(), active.ID)
+
+		require.ErrorIs(t, err, boom)
+		require.Empty(t, got)
+	})
+
+	t.Run("status history", func(t *testing.T) {
+		f := newFixture(t)
+		f.repo.EXPECT().GetForUpdate(gomock.Any(), active.ID).Return(active, nil)
+		f.repo.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil)
+		f.repo.EXPECT().AddStatusHistory(gomock.Any(), gomock.Any()).Return(boom)
+
+		got, err := f.uc.Finish(context.Background(), active.ID)
+
+		require.ErrorIs(t, err, boom)
+		require.Empty(t, got)
+	})
 }
