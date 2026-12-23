@@ -72,19 +72,37 @@ usecase знает про домен, домен не знает ни про к�
 
 ### Observability
 
-Скриншоты:
+Трейс `POST /api/v1/trips` в Jaeger: корневой спан запроса и отдельный спан на
+каждое обращение к базе, у `INSERT` видны `db.operation.name` и
+`db.collection.name`.
 
-Я не очень понял куда их залить, прям на гит? 
+![Трейс создания поездки в Jaeger](https://raw.githubusercontent.com/Kerefall/template/a65e8dddd66e3a57da7609aea560a5dfb212e707/lab2/jaeger-trace.png)
 
-Коллектор останавливался, сервис продолжал отвечать штатно.
+По `trace_id` из лога находится этот же трейс (`73a40ad...`):
+
+```json
+{"level":"INFO","msg":"request handled","service":"trip-service","method":"POST","route":"/api/v1/trips","status":201,"duration_ms":3,"trace_id":"73a40ada8be6df66c75f82310323c99d","span_id":"544326003313bbb1"}
+```
+
+Метрики в Grafana под нагрузкой: счётчики поездок, запросы по маршруту и статусу,
+p95 ответа и запросов к базе. В `http.route` только шаблон маршрута.
+
+![Метрики сервиса в Grafana](https://raw.githubusercontent.com/Kerefall/template/a65e8dddd66e3a57da7609aea560a5dfb212e707/lab2/grafana.png)
+
+Коллектор останавливался под нагрузкой: за 25 секунд сервис создал 120 поездок без
+единого ответа 5xx, `/ready` отвечал 200, а ошибки экспорта попали в лог уровнем
+`WARN`. После запуска коллектора метрики снова пошли.
+
+Скриншоты сняты на образах и конфигах окружения курса (коллектор, Jaeger,
+Prometheus, Grafana, PostgreSQL), запущенных в Docker без `tripgoctl`.
 
 ### Проверено локально
 
-- [ ] `make generate` воспроизводится без изменений
-- [ ] `make lint`
-- [ ] `make test`
-- [ ] `make test-integration`
-- [ ] `make check-layers`
+- [x] `make generate` воспроизводится без изменений
+- [x] `make lint`
+- [x] `make test`
+- [x] `make test-integration`
+- [x] `make check-layers`
 
 ### Со звёздочкой: мутационное тестирование
 
