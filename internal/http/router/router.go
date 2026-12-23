@@ -16,7 +16,7 @@ import (
 
 // Handlers - ручки сервиса. Контейнер собирает их и передаёт сюда.
 type Handlers struct {
-	CreateTrip func(w http.ResponseWriter, r *http.Request)
+	CreateTrip func(w http.ResponseWriter, r *http.Request, params api.CreateTripParams)
 	GetTrip    func(w http.ResponseWriter, r *http.Request, id uuid.UUID)
 	FinishTrip func(w http.ResponseWriter, r *http.Request, id uuid.UUID)
 	Health     func(w http.ResponseWriter, r *http.Request)
@@ -29,8 +29,8 @@ type server struct {
 	handlers Handlers
 }
 
-func (s server) CreateTrip(w http.ResponseWriter, r *http.Request, _ api.CreateTripParams) {
-	s.handlers.CreateTrip(w, r)
+func (s server) CreateTrip(w http.ResponseWriter, r *http.Request, params api.CreateTripParams) {
+	s.handlers.CreateTrip(w, r, params)
 }
 
 func (s server) GetTrip(w http.ResponseWriter, r *http.Request, tripID api.TripId) {

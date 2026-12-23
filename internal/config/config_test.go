@@ -60,6 +60,9 @@ func TestLoadConfigHTTPTimeoutDefaults(t *testing.T) {
 		cfg.HTTPIdleTimeout != 60*time.Second {
 		t.Errorf("unexpected default HTTP timeouts: %+v", cfg)
 	}
+	if cfg.IdempotencyKeyTTL != 24*time.Hour {
+		t.Errorf("expected IdempotencyKeyTTL to be 24h, got %s", cfg.IdempotencyKeyTTL)
+	}
 }
 
 func TestLoadConfigMissingRequired(t *testing.T) {

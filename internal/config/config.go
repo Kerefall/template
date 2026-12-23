@@ -22,6 +22,9 @@ type Config struct {
 	HTTPReadHeaderTimeout time.Duration
 	HTTPWriteTimeout      time.Duration
 	HTTPIdleTimeout       time.Duration
+
+	// IdempotencyKeyTTL - сколько хранится ключ Idempotency-Key.
+	IdempotencyKeyTTL time.Duration
 }
 
 func (c Config) validate() error {
@@ -63,6 +66,9 @@ func (c Config) validate() error {
 	}
 	if c.HTTPIdleTimeout <= 0 {
 		return fmt.Errorf("HTTP_IDLE_TIMEOUT must be positive")
+	}
+	if c.IdempotencyKeyTTL <= 0 {
+		return fmt.Errorf("IDEMPOTENCY_KEY_TTL must be positive")
 	}
 
 	return nil
@@ -111,6 +117,9 @@ func LoadConfig() (Config, error) {
 		return Config{}, err
 	}
 	if cfg.HTTPIdleTimeout, err = optionalDuration("HTTP_IDLE_TIMEOUT", 60*time.Second); err != nil {
+		return Config{}, err
+	}
+	if cfg.IdempotencyKeyTTL, err = optionalDuration("IDEMPOTENCY_KEY_TTL", 24*time.Hour); err != nil {
 		return Config{}, err
 	}
 

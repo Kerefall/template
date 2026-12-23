@@ -94,3 +94,31 @@ func TestFinish(t *testing.T) {
 		require.Equal(t, first, *tr.FinishedAt, "finished_at must not be overwritten")
 	})
 }
+
+func TestSameOrder(t *testing.T) {
+	base := newActiveTrip(t)
+
+	cases := []struct {
+		name   string
+		change func(*trip.Trip)
+		want   bool
+	}{
+		{"same data", func(*trip.Trip) {}, true},
+		{"other id and time", func(tr *trip.Trip) { tr.ID, tr.StartedAt = uuid.New(), now.Add(time.Hour) }, true},
+		{"finished", func(tr *trip.Trip) { require.NoError(t, tr.Finish(now)) }, true},
+		{"other user", func(tr *trip.Trip) { tr.UserID = uuid.New() }, false},
+		{"other driver", func(tr *trip.Trip) { tr.DriverID = uuid.New() }, false},
+		{"other start", func(tr *trip.Trip) { tr.Start.Latitude++ }, false},
+		{"other end", func(tr *trip.Trip) { tr.End.Longitude++ }, false},
+		{"other price", func(tr *trip.Trip) { tr.Price++ }, false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			other := base
+			tc.change(&other)
+
+			require.Equal(t, tc.want, base.SameOrder(other))
+		})
+	}
+}

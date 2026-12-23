@@ -15,6 +15,7 @@ import (
 
 	trip "github.com/Kerefall/template/internal/domain/trip"
 	model "github.com/Kerefall/template/internal/model"
+	uuid "github.com/google/uuid"
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -56,6 +57,21 @@ func (mr *MocktripRepositoryMockRecorder) AddStatusHistory(ctx, change any) *gom
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AddStatusHistory", reflect.TypeOf((*MocktripRepository)(nil).AddStatusHistory), ctx, change)
 }
 
+// Get mocks base method.
+func (m *MocktripRepository) Get(ctx context.Context, id uuid.UUID) (trip.Trip, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Get", ctx, id)
+	ret0, _ := ret[0].(trip.Trip)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Get indicates an expected call of Get.
+func (mr *MocktripRepositoryMockRecorder) Get(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Get", reflect.TypeOf((*MocktripRepository)(nil).Get), ctx, id)
+}
+
 // Save mocks base method.
 func (m *MocktripRepository) Save(ctx context.Context, t trip.Trip) error {
 	m.ctrl.T.Helper()
@@ -68,6 +84,45 @@ func (m *MocktripRepository) Save(ctx context.Context, t trip.Trip) error {
 func (mr *MocktripRepositoryMockRecorder) Save(ctx, t any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Save", reflect.TypeOf((*MocktripRepository)(nil).Save), ctx, t)
+}
+
+// MockidempotencyRepository is a mock of idempotencyRepository interface.
+type MockidempotencyRepository struct {
+	ctrl     *gomock.Controller
+	recorder *MockidempotencyRepositoryMockRecorder
+	isgomock struct{}
+}
+
+// MockidempotencyRepositoryMockRecorder is the mock recorder for MockidempotencyRepository.
+type MockidempotencyRepositoryMockRecorder struct {
+	mock *MockidempotencyRepository
+}
+
+// NewMockidempotencyRepository creates a new mock instance.
+func NewMockidempotencyRepository(ctrl *gomock.Controller) *MockidempotencyRepository {
+	mock := &MockidempotencyRepository{ctrl: ctrl}
+	mock.recorder = &MockidempotencyRepositoryMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockidempotencyRepository) EXPECT() *MockidempotencyRepositoryMockRecorder {
+	return m.recorder
+}
+
+// Claim mocks base method.
+func (m *MockidempotencyRepository) Claim(ctx context.Context, key model.IdempotencyKey) (uuid.UUID, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Claim", ctx, key)
+	ret0, _ := ret[0].(uuid.UUID)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Claim indicates an expected call of Claim.
+func (mr *MockidempotencyRepositoryMockRecorder) Claim(ctx, key any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Claim", reflect.TypeOf((*MockidempotencyRepository)(nil).Claim), ctx, key)
 }
 
 // MocktxManager is a mock of txManager interface.

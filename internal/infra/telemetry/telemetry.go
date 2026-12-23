@@ -26,7 +26,8 @@ import (
 // Version - версия сборки, попадает в service.version.
 var Version = "dev"
 
-const defaultServiceName = "trip-service"
+// DefaultServiceName - имя сервиса, если OTEL_SERVICE_NAME не задан.
+const DefaultServiceName = "trip-service"
 
 const metricsInterval = 10 * time.Second
 
@@ -92,7 +93,7 @@ func newResource(ctx context.Context) (*resource.Resource, error) {
 	res, err := resource.New(ctx,
 		resource.WithTelemetrySDK(),
 		resource.WithAttributes(
-			attribute.String("service.name", defaultServiceName),
+			attribute.String("service.name", DefaultServiceName),
 			attribute.String("service.version", Version),
 			attribute.String("service.namespace", "tripgo"),
 			attribute.String("deployment.environment", "local"),
@@ -120,7 +121,7 @@ func ServiceName(ctx context.Context) (string, error) {
 		}
 	}
 
-	return defaultServiceName, nil
+	return DefaultServiceName, nil
 }
 
 // errorHandler пишет ошибки экспорта телеметрии в лог.

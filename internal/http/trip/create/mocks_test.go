@@ -13,7 +13,6 @@ import (
 	context "context"
 	reflect "reflect"
 
-	trip "github.com/Kerefall/template/internal/domain/trip"
 	model "github.com/Kerefall/template/internal/model"
 	gomock "go.uber.org/mock/gomock"
 )
@@ -43,10 +42,10 @@ func (m *Mockusecase) EXPECT() *MockusecaseMockRecorder {
 }
 
 // Create mocks base method.
-func (m *Mockusecase) Create(ctx context.Context, in model.CreateTripInput) (trip.Trip, error) {
+func (m *Mockusecase) Create(ctx context.Context, in model.CreateTripInput) (model.CreateTripResult, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Create", ctx, in)
-	ret0, _ := ret[0].(trip.Trip)
+	ret0, _ := ret[0].(model.CreateTripResult)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }

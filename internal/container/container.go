@@ -24,6 +24,7 @@ import (
 	"github.com/Kerefall/template/internal/infra/postgres"
 	"github.com/Kerefall/template/internal/infra/postgres/transaction"
 	"github.com/Kerefall/template/internal/infra/telemetry"
+	"github.com/Kerefall/template/internal/repository/idempotency"
 	triprepo "github.com/Kerefall/template/internal/repository/trip"
 	createuc "github.com/Kerefall/template/internal/usecase/trip/create"
 	finishuc "github.com/Kerefall/template/internal/usecase/trip/finish"
@@ -35,8 +36,12 @@ type Container struct {
 	logger    *slog.Logger
 	telemetry *telemetry.Telemetry
 	pool      *pgxpool.Pool
+	keys      *idempotency.Repository
 	server    *http.Server
 }
+
+// keysCleanupInterval - как часто удаляем просроченные ключи идемпотентности.
+const keysCleanupInterval = time.Hour
 
 // now отдаёт время в UTC с точностью до микросекунд: так оно хранится в PostgreSQL.
 func now() time.Time {
@@ -72,10 +77,11 @@ func New(ctx context.Context, cfg config.Config) (*Container, error) {
 		return nil, err
 	}
 
-	txManager := transaction.NewManager(pool)
+	txManager := transaction.NewManager(pool, logger)
 	repo := triprepo.New(pool)
+	keys := idempotency.New(pool)
 
-	create := createuc.New(repo, txManager, tel.Metrics, logger, now)
+	create := createuc.New(repo, keys, txManager, tel.Metrics, logger, now, cfg.IdempotencyKeyTTL)
 	get := getuc.New(repo)
 	finish := finishuc.New(repo, txManager, tel.Metrics, logger, now)
 
@@ -104,6 +110,7 @@ func New(ctx context.Context, cfg config.Config) (*Container, error) {
 		logger:    logger,
 		telemetry: tel,
 		pool:      pool,
+		keys:      keys,
 		server: &http.Server{
 			Addr:              cfg.HTTPAddr,
 			Handler:           handler,
@@ -119,6 +126,16 @@ func New(ctx context.Context, cfg config.Config) (*Container, error) {
 // остановки) или сервер не упадёт. После этого останавливает всё в пределах
 // SHUTDOWN_TIMEOUT.
 func (c *Container) Run(ctx context.Context) error {
+	// Фоновая очистка живёт до конца остановки сервера, а не до сигнала.
+	cleanupCtx, stopCleanup := context.WithCancel(context.WithoutCancel(ctx))
+	defer stopCleanup()
+
+	cleanupDone := make(chan struct{})
+	go func() {
+		defer close(cleanupDone)
+		c.cleanupKeys(cleanupCtx)
+	}()
+
 	serverErr := make(chan error, 1)
 	go func() {
 		c.logger.Info("http server starting", "addr", c.cfg.HTTPAddr)
@@ -136,25 +153,57 @@ func (c *Container) Run(ctx context.Context) error {
 		c.logger.Info("shutdown signal received")
 	}
 
-	return errors.Join(runErr, c.shutdown(ctx))
+	return errors.Join(runErr, c.shutdown(ctx, stopCleanup, cleanupDone))
 }
 
-// shutdown: перестаём принимать запросы, ждём текущие, закрываем пул,
-// сбрасываем телеметрию. По истечении бюджета выходим принудительно.
-func (c *Container) shutdown(ctx context.Context) error {
+// cleanupKeys удаляет просроченные ключи идемпотентности: при старте и дальше
+// раз в keysCleanupInterval. На корректность очистка не влияет (просроченный
+// ключ и так можно занять заново), она не даёт таблице расти.
+func (c *Container) cleanupKeys(ctx context.Context) {
+	ticker := time.NewTicker(keysCleanupInterval)
+	defer ticker.Stop()
+
+	for {
+		queryCtx, cancel := context.WithTimeout(ctx, c.cfg.DatabaseQueryTimeout)
+		deleted, err := c.keys.DeleteExpired(queryCtx, now())
+		cancel()
+
+		switch {
+		case ctx.Err() != nil:
+			return
+		case err != nil:
+			c.logger.Warn("idempotency keys cleanup failed", "error", err)
+		default:
+			c.logger.Debug("expired idempotency keys deleted", "count", deleted)
+		}
+
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+// shutdown: перестаём принимать запросы, ждём текущие, останавливаем фоновую
+// очистку, закрываем пул, сбрасываем телеметрию. По истечении бюджета выходим
+// принудительно. Ошибки только возвращаем: в лог их один раз пишет main.
+func (c *Container) shutdown(ctx context.Context, stopCleanup func(), cleanupDone <-chan struct{}) error {
 	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.cfg.ShutdownTimeout)
 	defer cancel()
 
 	var errs []error
 
 	if err := c.server.Shutdown(shutdownCtx); err != nil {
-		c.logger.Error("graceful shutdown failed, closing server forcibly", "error", err)
 		_ = c.server.Close()
 		errs = append(errs, fmt.Errorf("shutdown http server: %w", err))
 	}
 
+	stopCleanup()
+
 	poolClosed := make(chan struct{})
 	go func() {
+		<-cleanupDone
 		c.pool.Close()
 		close(poolClosed)
 	}()
@@ -163,8 +212,7 @@ func (c *Container) shutdown(ctx context.Context) error {
 	case <-poolClosed:
 		c.logger.Info("database pool closed")
 	case <-shutdownCtx.Done():
-		c.logger.Error("shutdown timeout exceeded, exiting forcibly")
-		return errors.Join(append(errs, errors.New("shutdown timeout exceeded"))...)
+		return errors.Join(append(errs, errors.New("shutdown timeout exceeded, exiting forcibly"))...)
 	}
 
 	if err := c.telemetry.Shutdown(shutdownCtx); err != nil {

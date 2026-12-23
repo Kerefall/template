@@ -22,7 +22,9 @@ func newRouter(t *testing.T) http.Handler {
 	okWithID := func(w http.ResponseWriter, _ *http.Request, _ uuid.UUID) { w.WriteHeader(http.StatusNoContent) }
 
 	handler, err := router.New(router.Handlers{
-		CreateTrip: ok,
+		CreateTrip: func(w http.ResponseWriter, _ *http.Request, _ api.CreateTripParams) {
+			w.WriteHeader(http.StatusNoContent)
+		},
 		GetTrip:    okWithID,
 		FinishTrip: okWithID,
 		Health:     ok,
@@ -74,4 +76,15 @@ func TestRoutes(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestInvalidIdempotencyKey(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/trips", nil)
+	req.Header.Set("Idempotency-Key", "not-a-uuid")
+	rec := httptest.NewRecorder()
+
+	newRouter(t).ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+	require.Equal(t, "invalid_request", problemCode(t, rec))
 }

@@ -3,7 +3,9 @@ package transaction
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -36,10 +38,11 @@ func QuerierFromContext(ctx context.Context, fallback Querier) Querier {
 
 type Manager struct {
 	pool *pgxpool.Pool
+	log  *slog.Logger
 }
 
-func NewManager(pool *pgxpool.Pool) *Manager {
-	return &Manager{pool: pool}
+func NewManager(pool *pgxpool.Pool, log *slog.Logger) *Manager {
+	return &Manager{pool: pool, log: log}
 }
 
 // Do выполняет fn внутри транзакции. Транзакция лежит в контексте, который
@@ -58,13 +61,13 @@ func (m *Manager) Do(ctx context.Context, fn func(ctx context.Context) error) er
 
 	defer func() {
 		if p := recover(); p != nil {
-			rollback(ctx, tx)
+			m.rollback(ctx, tx)
 			panic(p)
 		}
 	}()
 
 	if err := fn(context.WithValue(ctx, txContextKey{}, tx)); err != nil {
-		rollback(ctx, tx)
+		m.rollback(ctx, tx)
 		return err
 	}
 
@@ -77,10 +80,13 @@ func (m *Manager) Do(ctx context.Context, fn func(ctx context.Context) error) er
 
 // rollback откатывает транзакцию. Контекст запроса к этому моменту может быть
 // уже отменён, поэтому берём его без отмены, но со своим таймаутом.
-// Ошибку отката не возвращаем: важнее исходная.
-func rollback(ctx context.Context, tx pgx.Tx) {
+// Наружу уходит исходная ошибка, а неудачный откат пишем в лог. ErrTxClosed
+// не считается: транзакция уже закрыта, откатывать нечего.
+func (m *Manager) rollback(ctx context.Context, tx pgx.Tx) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackTimeout)
 	defer cancel()
 
-	_ = tx.Rollback(ctx)
+	if err := tx.Rollback(ctx); err != nil && !errors.Is(err, pgx.ErrTxClosed) {
+		m.log.WarnContext(ctx, "transaction rollback failed", "error", err)
+	}
 }

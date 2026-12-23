@@ -17,10 +17,13 @@ import (
 	"github.com/Kerefall/template/internal/usecase/trip/create"
 )
 
+const keyTTL = 24 * time.Hour
+
 var fixedNow = time.Date(2026, 10, 25, 12, 0, 0, 0, time.UTC)
 
 type fixture struct {
 	repo    *MocktripRepository
+	keys    *MockidempotencyRepository
 	tx      *MocktxManager
 	metrics *Mockmetrics
 	uc      *create.UseCase
@@ -32,12 +35,13 @@ func newFixture(t *testing.T) fixture {
 	ctrl := gomock.NewController(t)
 	f := fixture{
 		repo:    NewMocktripRepository(ctrl),
+		keys:    NewMockidempotencyRepository(ctrl),
 		tx:      NewMocktxManager(ctrl),
 		metrics: NewMockmetrics(ctrl),
 	}
 
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	f.uc = create.New(f.repo, f.tx, f.metrics, log, func() time.Time { return fixedNow })
+	f.uc = create.New(f.repo, f.keys, f.tx, f.metrics, log, func() time.Time { return fixedNow }, keyTTL)
 
 	return f
 }
@@ -84,11 +88,12 @@ func TestCreate_Success(t *testing.T) {
 	got, err := f.uc.Create(context.Background(), in)
 
 	require.NoError(t, err)
-	require.Equal(t, saved, got)
-	require.NotEqual(t, uuid.Nil, got.ID)
-	require.Equal(t, trip.StatusActive, got.Status)
-	require.Equal(t, in.DriverID, got.DriverID)
-	require.Equal(t, fixedNow, got.StartedAt)
+	require.False(t, got.Replayed)
+	require.Equal(t, saved, got.Trip)
+	require.NotEqual(t, uuid.Nil, got.Trip.ID)
+	require.Equal(t, trip.StatusActive, got.Trip.Status)
+	require.Equal(t, in.DriverID, got.Trip.DriverID)
+	require.Equal(t, fixedNow, got.Trip.StartedAt)
 }
 
 func TestCreate_DriverBusy(t *testing.T) {
@@ -127,4 +132,109 @@ func TestCreate_HistoryErrorFailsWholeTx(t *testing.T) {
 	_, err := f.uc.Create(context.Background(), validInput())
 
 	require.ErrorIs(t, err, boom)
+}
+
+func inputWithKey() model.CreateTripInput {
+	in := validInput()
+	key := uuid.New()
+	in.IdempotencyKey = &key
+
+	return in
+}
+
+// firstTrip - поездка, которую по этим же данным создал первый запрос.
+func firstTrip(t *testing.T, in model.CreateTripInput) trip.Trip {
+	t.Helper()
+
+	first, err := trip.New(uuid.New(), in.UserID, in.DriverID, in.Start, in.End, in.Price, fixedNow.Add(-time.Minute))
+	require.NoError(t, err)
+
+	return first
+}
+
+func TestCreate_NewIdempotencyKey(t *testing.T) {
+	f := newFixture(t)
+	in := inputWithKey()
+
+	var claimed model.IdempotencyKey
+	f.runInTx()
+	claim := f.keys.EXPECT().Claim(gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, key model.IdempotencyKey) (uuid.UUID, error) {
+			claimed = key
+			return key.TripID, nil
+		})
+	// Ключ занимаем до вставки поездки, иначе повтор получил бы driver_busy.
+	save := f.repo.EXPECT().Save(gomock.Any(), gomock.Any()).After(claim)
+	f.repo.EXPECT().AddStatusHistory(gomock.Any(), gomock.Any()).After(save)
+	f.metrics.EXPECT().TripCreated(gomock.Any())
+
+	got, err := f.uc.Create(context.Background(), in)
+
+	require.NoError(t, err)
+	require.False(t, got.Replayed)
+	require.Equal(t, model.IdempotencyKey{
+		Key:       *in.IdempotencyKey,
+		TripID:    got.Trip.ID,
+		CreatedAt: fixedNow,
+		ExpiresAt: fixedNow.Add(keyTTL),
+	}, claimed)
+}
+
+func TestCreate_ReplayReturnsFirstTrip(t *testing.T) {
+	f := newFixture(t)
+	in := inputWithKey()
+	first := firstTrip(t, in)
+	// Между запросами поездку успели завершить: это всё ещё та же поездка.
+	require.NoError(t, first.Finish(fixedNow))
+
+	f.runInTx()
+	f.keys.EXPECT().Claim(gomock.Any(), gomock.Any()).Return(first.ID, nil)
+	f.repo.EXPECT().Get(gomock.Any(), first.ID).Return(first, nil)
+	// Save, история и метрика не вызываются: ожидания в моках не заданы.
+
+	got, err := f.uc.Create(context.Background(), in)
+
+	require.NoError(t, err)
+	require.True(t, got.Replayed)
+	require.Equal(t, first, got.Trip)
+}
+
+func TestCreate_SameKeyOtherBody(t *testing.T) {
+	f := newFixture(t)
+	in := inputWithKey()
+	first := firstTrip(t, in)
+	in.Price++
+
+	f.runInTx()
+	f.keys.EXPECT().Claim(gomock.Any(), gomock.Any()).Return(first.ID, nil)
+	f.repo.EXPECT().Get(gomock.Any(), first.ID).Return(first, nil)
+
+	_, err := f.uc.Create(context.Background(), in)
+
+	require.ErrorIs(t, err, trip.ErrIdempotencyConflict)
+}
+
+func TestCreate_IdempotencyRepositoryErrors(t *testing.T) {
+	boom := errors.New("connection lost")
+
+	t.Run("claim", func(t *testing.T) {
+		f := newFixture(t)
+		f.runInTx()
+		f.keys.EXPECT().Claim(gomock.Any(), gomock.Any()).Return(uuid.Nil, boom)
+
+		_, err := f.uc.Create(context.Background(), inputWithKey())
+
+		require.ErrorIs(t, err, boom)
+	})
+
+	t.Run("get first trip", func(t *testing.T) {
+		f := newFixture(t)
+		f.runInTx()
+		f.keys.EXPECT().Claim(gomock.Any(), gomock.Any()).Return(uuid.New(), nil)
+		f.repo.EXPECT().Get(gomock.Any(), gomock.Any()).Return(trip.Trip{}, boom)
+
+		_, err := f.uc.Create(context.Background(), inputWithKey())
+
+		require.ErrorIs(t, err, boom)
+	})
 }

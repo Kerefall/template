@@ -25,6 +25,7 @@ func TestProblem(t *testing.T) {
 		{"trip not found", trip.ErrTripNotFound, http.StatusNotFound, "trip_not_found"},
 		{"trip completed", trip.ErrTripCompleted, http.StatusConflict, "trip_completed"},
 		{"driver busy", trip.ErrDriverBusy, http.StatusConflict, "driver_busy"},
+		{"idempotency conflict", trip.ErrIdempotencyConflict, http.StatusConflict, "idempotency_conflict"},
 		{"wrapped domain error", fmt.Errorf("create trip: %w", trip.ErrDriverBusy), http.StatusConflict, "driver_busy"},
 		{"validation error", &trip.ValidationError{Field: "price", Reason: "must not be negative"}, http.StatusBadRequest, "invalid_request"},
 		{"invalid request", domainerror.InvalidRequest("field \"price\" is required"), http.StatusBadRequest, "invalid_request"},

@@ -5,17 +5,22 @@ package main
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
 
 	"github.com/Kerefall/template/internal/config"
 	"github.com/Kerefall/template/internal/container"
+	"github.com/Kerefall/template/internal/infra/telemetry"
 )
 
 func main() {
 	if err := run(); err != nil {
-		fmt.Fprintln(os.Stderr, "trip-service:", err)
+		// Конфиг мог не загрузиться, поэтому логгер здесь свой, но формат тот же:
+		// JSON в stdout. Это единственное место, где пишется причина выхода.
+		telemetry.NewLogger(slog.LevelInfo, telemetry.DefaultServiceName).
+			Error("service failed", "error", err)
 		os.Exit(1)
 	}
 }

@@ -5,6 +5,7 @@ package trip_test
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"testing"
 	"time"
@@ -107,7 +108,7 @@ func TestSaveDriverBusy(t *testing.T) {
 func TestFinishFlow(t *testing.T) {
 	pool := newPool(t)
 	r := repo.New(pool)
-	tx := transaction.NewManager(pool)
+	tx := transaction.NewManager(pool, slog.New(slog.DiscardHandler))
 	ctx := context.Background()
 
 	tr := newTrip(t, pool)
@@ -144,7 +145,7 @@ func TestFinishFlow(t *testing.T) {
 func TestTransactionRollsBackBothInserts(t *testing.T) {
 	pool := newPool(t)
 	r := repo.New(pool)
-	tx := transaction.NewManager(pool)
+	tx := transaction.NewManager(pool, slog.New(slog.DiscardHandler))
 	ctx := context.Background()
 	tr := newTrip(t, pool)
 

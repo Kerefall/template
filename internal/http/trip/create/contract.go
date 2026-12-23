@@ -4,10 +4,9 @@ package create
 import (
 	"context"
 
-	"github.com/Kerefall/template/internal/domain/trip"
 	"github.com/Kerefall/template/internal/model"
 )
 
 type usecase interface {
-	Create(ctx context.Context, in model.CreateTripInput) (trip.Trip, error)
+	Create(ctx context.Context, in model.CreateTripInput) (model.CreateTripResult, error)
 }

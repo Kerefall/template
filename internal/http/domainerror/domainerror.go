@@ -57,6 +57,8 @@ func Problem(err error) (int, api.Problem) {
 		return problem(http.StatusConflict, "trip-completed", "Trip completed", "trip_completed", "Operation is not allowed for a completed trip")
 	case errors.Is(err, trip.ErrDriverBusy):
 		return problem(http.StatusConflict, "driver-busy", "Driver busy", "driver_busy", "Driver already has an active trip")
+	case errors.Is(err, trip.ErrIdempotencyConflict):
+		return problem(http.StatusConflict, "idempotency-conflict", "Idempotency conflict", "idempotency_conflict", "Idempotency-Key was already used with a different request body")
 	case errors.Is(err, ErrRouteNotFound):
 		return problem(http.StatusNotFound, "not-found", "Not found", "not_found", "Resource was not found")
 	case errors.Is(err, ErrMethodNotAllowed):

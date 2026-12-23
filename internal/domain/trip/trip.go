@@ -77,6 +77,17 @@ func (p Point) validate(name string) error {
 	return nil
 }
 
+// SameOrder сообщает, что обе поездки созданы по одинаковым данным запроса.
+// Эти поля после создания не меняются, поэтому сравнение верно и для уже
+// завершённой поездки. ID, статус и время не сравниваются.
+func (t *Trip) SameOrder(other Trip) bool {
+	return t.UserID == other.UserID &&
+		t.DriverID == other.DriverID &&
+		t.Start == other.Start &&
+		t.End == other.End &&
+		t.Price == other.Price
+}
+
 // Finish переводит поездку из active в completed. Это единственный
 // разрешённый переход.
 func (t *Trip) Finish(at time.Time) error {

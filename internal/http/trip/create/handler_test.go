@@ -40,9 +40,16 @@ func newHandler(t *testing.T) (*create.Handler, *Mockusecase) {
 }
 
 func post(h *create.Handler, body string) *httptest.ResponseRecorder {
+	return postWith(h, body, "application/json", api.CreateTripParams{})
+}
+
+func postWith(h *create.Handler, body, contentType string, params api.CreateTripParams) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/trips", strings.NewReader(body))
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
 	rec := httptest.NewRecorder()
-	h.Handle(rec, req)
+	h.Handle(rec, req, params)
 
 	return rec
 }
@@ -66,11 +73,12 @@ func TestHandle_Success(t *testing.T) {
 	}
 
 	uc.EXPECT().Create(gomock.Any(), gomock.Any()).
-		DoAndReturn(func(_ context.Context, in model.CreateTripInput) (trip.Trip, error) {
+		DoAndReturn(func(_ context.Context, in model.CreateTripInput) (model.CreateTripResult, error) {
 			require.Equal(t, int64(1450), in.Price)
 			require.Equal(t, 59.9398, in.Start.Latitude)
 			require.Equal(t, uuid.MustParse("8860b315-ec86-42eb-a17c-7c163d721ff5"), in.DriverID)
-			return created, nil
+			require.Nil(t, in.IdempotencyKey)
+			return model.CreateTripResult{Trip: created}, nil
 		})
 
 	rec := post(h, validBody)
@@ -116,6 +124,7 @@ func TestHandle_UsecaseErrors(t *testing.T) {
 		wantStatus int
 		wantCode   string
 	}{
+		{"idempotency conflict", trip.ErrIdempotencyConflict, http.StatusConflict, "idempotency_conflict"},
 		{"driver busy", trip.ErrDriverBusy, http.StatusConflict, "driver_busy"},
 		{
 			"domain validation", &trip.ValidationError{Field: "price", Reason: "must not be negative"},
@@ -127,13 +136,57 @@ func TestHandle_UsecaseErrors(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			h, uc := newHandler(t)
-			uc.EXPECT().Create(gomock.Any(), gomock.Any()).Return(trip.Trip{}, tc.err)
+			uc.EXPECT().Create(gomock.Any(), gomock.Any()).Return(model.CreateTripResult{}, tc.err)
 
 			rec := post(h, validBody)
 
 			require.Equal(t, tc.wantStatus, rec.Code)
 			require.Equal(t, tc.wantCode, decodeProblem(t, rec).Code)
 			require.NotContains(t, rec.Body.String(), "password", "internal error details must not leak")
+		})
+	}
+}
+
+func TestHandle_Replay(t *testing.T) {
+	h, uc := newHandler(t)
+	key := uuid.New()
+	first := trip.Trip{ID: uuid.New(), Status: trip.StatusActive}
+
+	uc.EXPECT().Create(gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, in model.CreateTripInput) (model.CreateTripResult, error) {
+			require.NotNil(t, in.IdempotencyKey)
+			require.Equal(t, key, *in.IdempotencyKey)
+			return model.CreateTripResult{Trip: first, Replayed: true}, nil
+		})
+
+	rec := postWith(h, validBody, "application/json", api.CreateTripParams{IdempotencyKey: &key})
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, "application/json", rec.Header().Get("Content-Type"))
+
+	var body api.Trip
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	require.Equal(t, first.ID, body.Id)
+}
+
+func TestHandle_ContentType(t *testing.T) {
+	t.Run("charset is allowed", func(t *testing.T) {
+		h, uc := newHandler(t)
+		uc.EXPECT().Create(gomock.Any(), gomock.Any()).Return(model.CreateTripResult{}, nil)
+
+		rec := postWith(h, validBody, "application/json; charset=utf-8", api.CreateTripParams{})
+
+		require.Equal(t, http.StatusCreated, rec.Code)
+	})
+
+	for _, contentType := range []string{"", "text/plain", "application/xml", "application/json; charset"} {
+		t.Run("rejected "+contentType, func(t *testing.T) {
+			h, _ := newHandler(t)
+
+			rec := postWith(h, validBody, contentType, api.CreateTripParams{})
+
+			require.Equal(t, http.StatusBadRequest, rec.Code)
+			require.Equal(t, "invalid_request", decodeProblem(t, rec).Code)
 		})
 	}
 }
